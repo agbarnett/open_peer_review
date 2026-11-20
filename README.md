@@ -6,18 +6,20 @@ Research Questions:
 
 2. Does choosing open peer review predict research quality via citations and retractions?
 
-XML data downloaded from [PLOS](https://plos.org/resource/open-peer-review/). Before publication, authors can choose to have the peer review published alongside their paper, providing the binary outcome of opting in to open peer review (yes/no).
+Before publication, authors can choose to have the peer review published alongside their paper, providing the binary outcome of opting in to open peer review (yes/no).
 
 The _R_ files are in order of execution with a prefix of:
 
-* 0_ read in the XML files and exclude papers that were not peer reviewed
+* 0_ read in the XML files and exclude papers that were not peer reviewed. XML data downloaded from [PLOS](https://plos.org/resource/open-peer-review/). 
 * 1_ validate the data
 * 2_ process the authors' countries and papers' topics
 * 3_ add the authors number of papers
-* 4_ run the statistical models for the quality outcomes (citations and retractions); add author paper counts; random sample of reviews
-* 4_ run the stability selection
+* 4_ run the statistical models for the quality outcomes (citations and retractions); random sample of reviews for checking; run the stability selection
 * 5_ report main model and run model checks
+* 6_ stability selection for the model of retractions dependent on open peer review
 * 99_ other files, including some functions
+
+The `run_all.R` file gives the run order of files. The difficult stages in re-running the entire pipeline are: a) requesting data from the _OpenAlex_ API takes time and may result in "too many request" errors (`2_process.R` and `3_add_author_experience.R`), b) the bootstrap samples for the stability selection take some time; I ran them in batches on a high-performance computer (`4_stability_selection.R` and `6_stability_selection_retraction.R`).  
 
 ## How the key files and data are inter-linked
 
@@ -33,6 +35,16 @@ The subfolders are:
 * `figures` for figures.
 * `results` for results in RData format, latex-ready tables, rmarkdown reports. (The file 4_retractions_models.RData was too large to share.)
 * `reviews` a random selection of the open peer reviews
+
+## Access dates
+
+| Database | Date downloaded or accessed | 
+| -------- | -------- | 
+| [PLOS XML](https://plos.org/text-and-data-mining/) for papers  | 1 March 2026  | 
+| [OpenAlex](http://openalex.org/) for authors' paper counts  | 17 November 2026  | 
+| [Problematic Paper Screener](https://www.irit.fr/~Guillaume.Cabanac/problematic-paper-screener/) for retractions  | 8 August 2026 | 
+| [DORA](https://sfdora.org/signers/) signatory counts | 6 April 2026 | 
+| [PubMed](https://sfdora.org/signers/) for preprint numbers | 6 April 2026 | 
 
 <details><summary>R version and packages</summary>
 <p>

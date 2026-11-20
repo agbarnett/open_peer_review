@@ -1,10 +1,11 @@
 # 6_stability_selection_retraction.R
 # stability selection for retraction model
-# August 2026
+# November 2026
 library(dplyr)
 library(stringr)
 library(ggplot2)
 library(ggtext) # for element_markdown
+g.theme = theme_bw() + theme(panel.grid.minor = element_blank())
 
 # need to run to get variable names
 load('data/3_plus_experience.RData')
@@ -52,7 +53,8 @@ for_plot = filter(freq, p > 0.65) %>% # only plot those above 65% to reduce clut
   mutate(x = 1:n())
 
 ## has colour labels for selected variables
-colours = c("coral3", "green3")
+colours = c("darkorange", "purple") # colour-blind friendly
+shapes = c(15, 19) # in case of black and white
 labels = for_plot$var
 n_selected = sum(for_plot$selected) # number selected
 pplot = ggplot(
@@ -73,6 +75,11 @@ pplot = ggplot(
   scale_color_manual(
     'Included in\nfinal model',
     values = colours,
+    labels = c('No', 'Yes')
+  ) +
+  scale_shape_manual(
+    'Included in\nfinal model',
+    values = shapes,
     labels = c('No', 'Yes')
   ) +
   xlab(NULL) +

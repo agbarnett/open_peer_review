@@ -4,7 +4,7 @@
 # - process email domain
 # - add time between submission and acceptance
 # - add retractions and expressions of concern
-# - add citations
+# - add citations from OpenAlex
 # June 2026
 library(readxl)
 library(rvest) # for read_html
@@ -29,12 +29,16 @@ N = nrow(data)
 data$country = data$edomain = ''
 for (k in 1:N) {
   # big loop, takes a while
+
+  # authors' countries:
   data$country[k] = list(add_country(
     countries,
     states,
     text = data$aff[k][[1]]
-  )) # authors' countries
-  data$edomain[k] = list(extract_email_domain(data$domain[k][[1]])) # email domain
+  ))
+
+  # email domain:
+  data$edomain[k] = list(extract_email_domain(data$domain[k][[1]]))
 
   # progress update
   if (k %% 1000 == 0) {
@@ -52,7 +56,7 @@ batch_size = 100 # number of DOIs to get from OpenAlex per request
 doi_batches <- split(data$doi, ceiling(seq_along(data$doi) / batch_size))
 max_batch = length(doi_batches)
 open_alex = NULL
-re_start = 1161 # if re-starting due to 429 error
+re_start = 502 # if re-starting due to 429 error
 for (b in re_start:max_batch) {
   from_oa = oa_fetch(
     doi = doi_batches[[b]],
@@ -60,14 +64,21 @@ for (b in re_start:max_batch) {
     abstract = FALSE,
     options = list(select = c('doi', 'cited_by_count')),
     api_key = my_open_alex_key,
+    verbose = FALSE, # turn on for diagnostics
     mailto = 'a.barnett@qut.edu.au'
   )
   Sys.sleep(5) # to avoid "429 Too Many Requests"
   open_alex = bind_rows(open_alex, from_oa)
   from_oa = NULL # safety net
+  # update
+  if (b %% 100 == 0) {
+    cat('Up to batch', b, '\r')
+  }
 }
 # safety net for duplicates in case of any restarts
 open_alex = unique(open_alex)
+open_alex_date = as.Date('2026-11-17') # date that data were extracted from OpenAlex
+# note had to use options(openalexR.apikey = my_open_alex_key)
 
 # clean doi for merge
 open_alex = mutate(
@@ -155,4 +166,4 @@ get_dupes(data)
 data = select(data, -aff, -domain, -'journal', -venue, -accepted, -ret_date) # no longer needed
 
 # save
-save(data, censor.date, file = 'data/2_processed.RData')
+save(data, censor.date, open_alex_date, file = 'data/2_processed.RData')

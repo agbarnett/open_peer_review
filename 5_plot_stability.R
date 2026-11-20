@@ -1,7 +1,7 @@
 # 5_plot_stability.R
 # plot the selection diagram
 # plot the categorical estimates from the stability selection with an outcome of open peer review
-# August 2026
+# November 2026
 library(stringr)
 library(dplyr)
 library(ggplot2)
@@ -52,11 +52,12 @@ labels = str_replace_all(labels, '_', ' ') # ... and then remaining with space
 labels = str_replace_all(labels, 'published', 'Date published') # better label
 
 ## has colour labels for selected variables
-colours = c("coral3", "green3")
+colours = c("darkorange", "purple") # colour-blind friendly
+shapes = c(15, 19) # in case of black and white
 n_selected = sum(for_plot$selected) # number selected
 pplot = ggplot(
   data = for_plot,
-  aes(x = x, y = stab.lasso.max, col = selected)
+  aes(x = x, y = stab.lasso.max, col = selected, shape = selected)
 ) +
   geom_point(size = 3) +
   scale_x_continuous(
@@ -72,6 +73,11 @@ pplot = ggplot(
   scale_color_manual(
     'Included in\nfinal model',
     values = colours,
+    labels = c('No', 'Yes')
+  ) +
+  scale_shape_manual(
+    'Included in\nfinal model',
+    values = shapes,
     labels = c('No', 'Yes')
   ) +
   xlab(NULL) +
@@ -140,7 +146,13 @@ to_plot = filter(ests, !str_detect(term, 'Intercept|published$|orcid')) %>%
 expand = 0.4
 cplot = ggplot(
   data = to_plot,
-  aes(x = x, y = estimate, ymin = conf.low, ymax = conf.high, col = group)
+  aes(
+    x = x,
+    y = estimate,
+    ymin = conf.low.hetero,
+    ymax = conf.high.hetero,
+    col = group
+  )
 ) +
   geom_point(size = 3) +
   geom_hline(lty = 3, yintercept = 0) +
@@ -204,7 +216,13 @@ to_plot_country = filter(to_plot, group == 'Country') %>%
 expand = 0.03
 cplot2 = ggplot(
   data = to_plot_country,
-  aes(x = x, y = estimate, ymin = conf.low, ymax = conf.high, col = group)
+  aes(
+    x = x,
+    y = estimate,
+    ymin = conf.low.hetero,
+    ymax = conf.high.hetero,
+    col = group
+  )
 ) +
   geom_point(size = 2) +
   geom_hline(lty = 3, yintercept = 0, col = dash_colour, linewidth = 1.25) +
@@ -259,7 +277,13 @@ to_plot_not_country = filter(to_plot, group != 'Country') %>%
 expand = 0.04
 cplot3 = ggplot(
   data = to_plot_not_country,
-  aes(x = x, y = estimate, ymin = conf.low, ymax = conf.high, col = group)
+  aes(
+    x = x,
+    y = estimate,
+    ymin = conf.low.hetero,
+    ymax = conf.high.hetero,
+    col = group
+  )
 ) +
   geom_point(size = 4) +
   geom_hline(lty = 3, yintercept = 0, col = dash_colour, linewidth = 1.25) +
@@ -309,7 +333,7 @@ to_plot_type = filter(to_plot, group == 'Article type') %>%
   ) # to squeeze in
 tplot = ggplot(
   data = to_plot_type,
-  aes(x = x, y = estimate, ymin = conf.low, ymax = conf.high)
+  aes(x = x, y = estimate, ymin = conf.low.hetero, ymax = conf.high.hetero)
 ) +
   ggtitle('Article type') +
   geom_point(size = 2, color = colour) +
@@ -337,7 +361,7 @@ to_plot_domain = filter(to_plot, group == 'Email domain') %>%
   mutate(x = 1:n())
 dplot = ggplot(
   data = to_plot_domain,
-  aes(x = x, y = estimate, ymin = conf.low, ymax = conf.high)
+  aes(x = x, y = estimate, ymin = conf.low.hetero, ymax = conf.high.hetero)
 ) +
   ggtitle('Email domain') +
   geom_point(size = 2, color = colour) +
@@ -362,7 +386,7 @@ to_plot_subject = filter(to_plot, group == 'Subject') %>%
   )
 splot = ggplot(
   data = to_plot_subject,
-  aes(x = x, y = estimate, ymin = conf.low, ymax = conf.high)
+  aes(x = x, y = estimate, ymin = conf.low.hetero, ymax = conf.high.hetero)
 ) +
   ggtitle('Subject') +
   geom_point(size = 2, color = colour) +
@@ -385,7 +409,7 @@ to_plot_funder = filter(to_plot, group == 'Funder') %>%
   mutate(x = 1:n(), term = str_replace(term, ' Research ', '\nResearch\n')) # to reduce white space around funder name
 fplot = ggplot(
   data = to_plot_funder,
-  aes(x = x, y = estimate, ymin = conf.low, ymax = conf.high)
+  aes(x = x, y = estimate, ymin = conf.low.hetero, ymax = conf.high.hetero)
 ) +
   ggtitle('Funder') +
   geom_point(size = 2, color = colour) +
