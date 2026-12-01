@@ -55,32 +55,34 @@ Saudi Arabia,47,4'
 # a) estimate number of institutions using the Research Organization Registry (ROR) data
 # from zenodo: https://zenodo.org/records/21458494, downloaded on 29 July 2026
 # not used because organisations also include journals, for example "Pakistan Journal of Zoological Sciences"
-ror = read.csv(file = 'data/v2.10-2026-07-20-ror-data.csv', header = TRUE) %>%
-  filter(
-    locations.geonames_details.country_code %in% country_codes$code, # restrict to countries of interest
-    #established >= 20??, # excluding recently established
-    types %in%
-      c(
-        'funder; government',
-        'government; funder',
-        'funder; nonprofit',
-        'nonprofit; funder',
-        'funder; other',
-        'other; funder',
-        'education',
-        'education; funder'
-      )
-  ) # restrict to likely signatories
-organisation_numbers = group_by(
-  ror,
-  locations.geonames_details.country_code
-) %>%
-  tally() %>%
-  rename(
-    'onumber' = 'n',
-    'code' = 'locations.geonames_details.country_code'
-  ) %>%
-  left_join(country_codes, by = 'code')
+# deleted data because of size
+#ror = read.csv(file = 'data/v2.10-2026-07-20-ror-data.csv', header = TRUE) %>%
+#  filter(
+#    locations.geonames_details.country_code %in% country_codes$code, # restrict to countries of interest
+#    #established >= 20??, # excluding recently established
+#    types %in%
+#      c(
+#        'funder; government',
+#        'government; funder',
+#        'funder; nonprofit',
+#        'nonprofit; funder',
+#        'funder; other',
+#        'other; funder',
+#         'education',
+#         'education; funder'
+#       )
+#   ) # restrict to likely signatories
+# organisation_numbers = group_by(
+#   ror,
+#   locations.geonames_details.country_code
+# ) %>%
+#   tally() %>%
+#   rename(
+#     'onumber' = 'n',
+#     'code' = 'locations.geonames_details.country_code'
+#   ) %>%
+#   left_join(country_codes, by = 'code')
+
 # b) estimate number of current authors; with country code
 author_numbers = NULL
 for (k in 1:nrow(country_codes)) {

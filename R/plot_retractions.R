@@ -2,7 +2,7 @@
 # function to plot retractions / expressions of concern
 # August 2026
 
-plot_retractions = function(inmodel, indata, xlab, ptime = 6.5, vjust) {
+plot_retractions = function(inmodel, indata, xlab, ptime = 6.5, vjust = NULL) {
   # adjustment for labels
   if (is.null(vjust)) {
     vjust = c(-2, 1.5)
@@ -13,7 +13,7 @@ plot_retractions = function(inmodel, indata, xlab, ptime = 6.5, vjust) {
     palette = cbPalette[1:2],
     conf.int = TRUE, # Add confidence interval
     xlab = xlab,
-    ylab = 'Percentage',
+    ylab = 'Probability',
     xlim = c(0, 6.5), # avoid white space
     censor.size = 0, # suppress censoring ticks
     ncensor.plot = FALSE,

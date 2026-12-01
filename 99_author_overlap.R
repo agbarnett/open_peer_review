@@ -59,7 +59,6 @@ setwd(here)
 # find repeated authors
 for_duplicates = select(all_authors, -doi)
 janitor::get_dupes(for_duplicates) %>% unique()
-filter(all_authors, first == 'Yuxuan')
 
 #
 head(arrange(all_authors, desc(surname), desc(first)))

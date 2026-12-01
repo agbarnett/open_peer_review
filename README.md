@@ -42,9 +42,16 @@ The subfolders are:
 | -------- | -------- | 
 | [PLOS XML](https://plos.org/text-and-data-mining/) for papers  | 1 March 2026  | 
 | [OpenAlex](http://openalex.org/) for authors' paper counts  | 17 November 2026  | 
-| [Problematic Paper Screener](https://www.irit.fr/~Guillaume.Cabanac/problematic-paper-screener/) for retractions  | 8 August 2026 | 
+| [Annulled](https://dbrech.irit.fr/pls/apex/f?p=9999:33) and [Problematic Paper Screener](https://www.irit.fr/~Guillaume.Cabanac/problematic-paper-screener/) for retractions and expressions of concern | 8 August 2026 | 
 | [DORA](https://sfdora.org/signers/) signatory counts | 6 April 2026 | 
 | [PubMed](https://sfdora.org/signers/) for preprint numbers | 6 April 2026 | 
+
+## Missing files
+
+Two results files were too large to share on _GitHub_:
+
+* `results/4_retraction_models.RData`
+* `results/4_citation_models.RData`
 
 <details><summary>R version and packages</summary>
 <p>
