@@ -23,7 +23,8 @@ cbPalette <- c(
   "#999999"
 ) # colours
 # folder for conference figures:
-loc = 'C:/Users/barnetta/OneDrive - Queensland University of Technology/talks/AIMOS5/figures/'
+#loc = 'C:/Users/barnetta/OneDrive - Queensland University of Technology/talks/AIMOS5/figures/'
+loc = 'figures/'
 
 # get data and results
 load('data/3_plus_experience.RData') # need the original data
@@ -151,7 +152,7 @@ p_base_converted <- as.ggplot(
 )
 p_base_converted <- p_base_converted + ggtitle('Schoenfeld residuals')
 iplot <- iplot + ggtitle('Time-dependent effect')
-# export plot
+# export plot (does not seem to work in batch mode)
 jpeg(
   filename = "figures/5_Schoenfeld_residuals_plus.jpg",
   width = 8,

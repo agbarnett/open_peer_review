@@ -1,0 +1,598 @@
+# %% Configuration
+# ─────────────────────────────────────────────────────────────────────────────
+# Peer-review Sentiment Analysis
+# ==============================
+# Analyses sentiment of peer-review free text across two journal datasets
+# (BMC Medicine and PLOS Medicine) using NLTK VADER, and produces a PDF
+# report + CSV exports.
+#
+# Dependencies
+# ------------
+#     pip install nltk pandas openpyxl matplotlib scipy
+#     python -c "import nltk; nltk.download('vader_lexicon')"
+# ─────────────────────────────────────────────────────────────────────────────
+
+# Path to the Excel workbook
+FILE = "Sentiment_Analysis_nov23.xlsx"
+
+# Directory where outputs are written (created if absent)
+OUTPUT_DIR = "output"
+
+
+# %% Imports
+# ─────────────────────────────────────────────────────────────────────────────
+
+import re
+import warnings
+from pathlib import Path
+
+import nltk
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+import matplotlib.gridspec as gridspec
+from nltk.sentiment.vader import SentimentIntensityAnalyzer
+from scipy import stats
+from scipy.stats import gaussian_kde
+
+warnings.filterwarnings("ignore")
+
+
+# %% Scorer initialisation
+# ─────────────────────────────────────────────────────────────────────────────
+
+try:
+    _SIA = SentimentIntensityAnalyzer()
+except LookupError:
+    print("Downloading NLTK vader_lexicon …")
+    nltk.download("vader_lexicon", quiet=True)
+    _SIA = SentimentIntensityAnalyzer()
+
+print("Scorer: NLTK VADER")
+
+
+# %% Scoring function
+# ─────────────────────────────────────────────────────────────────────────────
+
+def score_text(text: str) -> dict:
+    """
+    Score a single review string with VADER.
+
+    Returns a dict with:
+        compound  – float in [-1, 1]
+        pos       – float in [0, 1]
+        neg       – float in [0, 1]
+    """
+    if not isinstance(text, str) or not text.strip():
+        return {"compound": 0.0, "pos": 0.0, "neg": 0.0}
+    sc = _SIA.polarity_scores(text)
+    return {"compound": sc["compound"], "pos": sc["pos"], "neg": sc["neg"]}
+
+
+# %% Data loading
+# ─────────────────────────────────────────────────────────────────────────────
+
+def load_sheet(sheet_name: str) -> tuple[pd.DataFrame, list[str]]:
+    """
+    Load one sheet from the workbook, auto-detect reviewer columns,
+    and filter out rows with fewer than 2 non-blank reviewer cells.
+
+    Returns
+    -------
+    df_filtered : pd.DataFrame  – rows with ≥ 2 reviewers
+    rev_cols    : list[str]     – names of the reviewer columns found
+    """
+    df = pd.read_excel(FILE, sheet_name=sheet_name, header=1)
+
+    rev_cols = [c for c in df.columns
+                if isinstance(c, str) and re.match(r"(?i)review", c)]
+
+    def non_blank_count(row):
+        return sum(1 for c in rev_cols
+                   if isinstance(row[c], str) and row[c].strip())
+
+    df["_rev_count"] = df.apply(non_blank_count, axis=1)
+    df_filtered      = df[df["_rev_count"] >= 2].copy()
+
+    print(f"[{sheet_name}]  Total rows: {len(df):,}  |  "
+          f"Rows with ≥ 2 reviews: {len(df_filtered):,}  |  "
+          f"Reviewer columns: {rev_cols}")
+
+    return df_filtered, rev_cols
+
+
+# %% Sentiment scoring
+# ─────────────────────────────────────────────────────────────────────────────
+
+def compute_scores(
+    df: pd.DataFrame,
+    rev_cols: list[str],
+    dataset_label: str,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """
+    Score every individual review, then aggregate to manuscript level.
+
+    Returns
+    -------
+    per_review_df  : one row per (manuscript × reviewer)
+    per_ms_df      : one row per manuscript (mean compound across reviewers)
+    """
+    records = []
+    n_rows  = len(df)
+
+    for i, (idx, row) in enumerate(df.iterrows(), start=1):
+        print(f"  [{dataset_label}] Scoring manuscript {i}/{n_rows} …", end="\r")
+        ms_id = row.get("Number", idx)
+        title = str(row.get("Title", ""))[:80]
+
+        for col in rev_cols:
+            text = row.get(col, "")
+            if not (isinstance(text, str) and text.strip()):
+                continue
+            sc = score_text(text)
+            records.append({
+                "dataset":       dataset_label,
+                "manuscript_id": ms_id,
+                "title":         title,
+                "reviewer":      col,
+                "compound":      sc["compound"],
+                "pos":           sc["pos"],
+                "neg":           sc["neg"],
+                "text_length":   len(text),
+            })
+
+    print()
+    per_review_df = pd.DataFrame(records)
+
+    per_ms_df = (
+        per_review_df
+        .groupby(["dataset", "manuscript_id", "title"])["compound"]
+        .agg(["mean", "std", "count"])
+        .reset_index()
+        .rename(columns={"mean":  "mean_compound",
+                         "std":   "std_compound",
+                         "count": "n_reviews"})
+    )
+    return per_review_df, per_ms_df
+
+
+# %% Statistical tests
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _sig_label(p: float) -> str:
+    if p < 0.001: return "***"
+    if p < 0.01:  return "**"
+    if p < 0.05:  return "*"
+    return "ns"
+
+
+def run_stats(bmc_vals: np.ndarray, plos_vals: np.ndarray, level: str) -> dict:
+    """
+    Two-sample Mann-Whitney U test and Welch's t-test, plus Cohen's d.
+    Both tests are two-sided with no assumption of equal variances.
+    """
+    u_stat, u_p = stats.mannwhitneyu(bmc_vals, plos_vals, alternative="two-sided")
+    t_stat, t_p = stats.ttest_ind(bmc_vals, plos_vals, equal_var=False)
+    pooled_sd   = np.sqrt(
+        (np.std(bmc_vals, ddof=1) ** 2 + np.std(plos_vals, ddof=1) ** 2) / 2
+    )
+    cohens_d = (np.mean(bmc_vals) - np.mean(plos_vals)) / pooled_sd if pooled_sd else 0.0
+
+    return {
+        "level":       level,
+        "n_bmc":       len(bmc_vals),
+        "n_plos":      len(plos_vals),
+        "mean_bmc":    np.mean(bmc_vals),
+        "mean_plos":   np.mean(plos_vals),
+        "median_bmc":  np.median(bmc_vals),
+        "median_plos": np.median(plos_vals),
+        "mw_U":        u_stat,
+        "mw_p":        u_p,
+        "t_stat":      t_stat,
+        "t_p":         t_p,
+        "cohens_d":    cohens_d,
+    }
+
+
+def bootstrap_stats(
+    group_a: np.ndarray,
+    group_b: np.ndarray,
+    label_a: str = "BMC Medicine",
+    label_b: str = "PLOS Medicine",
+    n_boot: int = 10_000,
+    ci: float = 0.95,
+    seed: int = 42,
+) -> dict:
+    """
+    Bootstrap confidence intervals for each group mean and for the
+    difference in means (group_a − group_b), plus a two-sided p-value
+    for the null hypothesis that the two population means are equal.
+
+    The p-value uses the shift method:
+        1. Shift both samples to share the grand mean (imposing H0).
+        2. Resample from the shifted distributions.
+        3. p = proportion of bootstrap differences at least as extreme
+           as the observed difference.
+    """
+    rng   = np.random.default_rng(seed)
+    alpha = 1.0 - ci
+
+    mean_a   = np.mean(group_a)
+    mean_b   = np.mean(group_b)
+    diff_obs = mean_a - mean_b
+
+    boot_means_a = np.empty(n_boot)
+    boot_means_b = np.empty(n_boot)
+    boot_diffs   = np.empty(n_boot)
+
+    for i in range(n_boot):
+        s_a = rng.choice(group_a, size=len(group_a), replace=True)
+        s_b = rng.choice(group_b, size=len(group_b), replace=True)
+        boot_means_a[i] = s_a.mean()
+        boot_means_b[i] = s_b.mean()
+        boot_diffs[i]   = s_a.mean() - s_b.mean()
+
+    lo, hi  = alpha / 2, 1 - alpha / 2
+    ci_a    = (np.quantile(boot_means_a, lo), np.quantile(boot_means_a, hi))
+    ci_b    = (np.quantile(boot_means_b, lo), np.quantile(boot_means_b, hi))
+    ci_diff = (np.quantile(boot_diffs,   lo), np.quantile(boot_diffs,   hi))
+
+    # Shift method: impose H0 by aligning both samples to the grand mean
+    grand_mean = np.mean(np.concatenate([group_a, group_b]))
+    a_shifted  = group_a - mean_a + grand_mean
+    b_shifted  = group_b - mean_b + grand_mean
+
+    null_diffs = np.empty(n_boot)
+    for i in range(n_boot):
+        s_a = rng.choice(a_shifted, size=len(a_shifted), replace=True)
+        s_b = rng.choice(b_shifted, size=len(b_shifted), replace=True)
+        null_diffs[i] = s_a.mean() - s_b.mean()
+
+    boot_p = np.mean(np.abs(null_diffs) >= np.abs(diff_obs))
+    boot_p = max(boot_p, 1.0 / n_boot)
+
+    pct = int(ci * 100)
+    print(f"\n=== Bootstrap  ({label_a} vs {label_b},  "
+          f"n_boot={n_boot:,}, {pct}% CI) ===")
+    print(f"  {label_a:<16}  mean = {mean_a:+.4f}  "
+          f"{pct}% CI [{ci_a[0]:+.4f}, {ci_a[1]:+.4f}]")
+    print(f"  {label_b:<16}  mean = {mean_b:+.4f}  "
+          f"{pct}% CI [{ci_b[0]:+.4f}, {ci_b[1]:+.4f}]")
+    print(f"  Difference (A − B)   = {diff_obs:+.4f}  "
+          f"{pct}% CI [{ci_diff[0]:+.4f}, {ci_diff[1]:+.4f}]")
+    print(f"  Bootstrap p-value    = {boot_p:.4f}  {_sig_label(boot_p)}")
+
+    return {
+        "label_a":  label_a,
+        "label_b":  label_b,
+        "mean_a":   mean_a,
+        "mean_b":   mean_b,
+        "diff_obs": diff_obs,
+        "ci_a":     ci_a,
+        "ci_b":     ci_b,
+        "ci_diff":  ci_diff,
+        "boot_p":   boot_p,
+        "n_boot":   n_boot,
+        "ci_level": ci,
+    }
+
+
+def report_ttest_ci(
+    a: np.ndarray,
+    b: np.ndarray,
+    label: str,
+    ci: float = 0.95,
+) -> None:
+    """
+    Print a Welch's t-test with CI on the difference in means.
+    Uses the Welch-Satterthwaite df (no equal-variance assumption).
+    """
+    n_a, n_b       = len(a), len(b)
+    mean_a, mean_b = np.mean(a), np.mean(b)
+    var_a,  var_b  = np.var(a, ddof=1), np.var(b, ddof=1)
+    diff           = mean_a - mean_b
+    se             = np.sqrt(var_a / n_a + var_b / n_b)
+    df_ws          = (var_a / n_a + var_b / n_b) ** 2 / (
+                      (var_a / n_a) ** 2 / (n_a - 1) +
+                      (var_b / n_b) ** 2 / (n_b - 1))
+    t_crit         = stats.t.ppf(1 - (1 - ci) / 2, df=df_ws)
+    ci_lo, ci_hi   = diff - t_crit * se, diff + t_crit * se
+    t_stat, p      = stats.ttest_ind(a, b, equal_var=False)
+    pct            = int(ci * 100)
+
+    print(f"\n=== Welch's t-test with {pct}% CI  ({label}) ===")
+    print(f"  Mean BMC = {mean_a:+.4f},  Mean PLOS = {mean_b:+.4f}")
+    print(f"  Difference (BMC − PLOS) = {diff:+.4f}")
+    print(f"  SE = {se:.4f},  df (Welch) = {df_ws:.1f}")
+    print(f"  t = {t_stat:.3f},  p = {p:.4f}  {_sig_label(p)}")
+    print(f"  {pct}% CI on difference: [{ci_lo:+.4f}, {ci_hi:+.4f}]")
+
+
+# %% Figure
+# ─────────────────────────────────────────────────────────────────────────────
+
+PALETTE = {"BMC Medicine": "#2E86AB", "PLOS Medicine": "#E84855"}
+
+
+def make_figure(
+    pr_df: pd.DataFrame,
+    ms_df: pd.DataFrame,
+    stats_rev: dict,
+    stats_ms: dict,
+    boot_rev: dict,
+    boot_ms: dict,
+) -> plt.Figure:
+    """Build and return the seven-panel summary figure."""
+    fig = plt.figure(figsize=(17, 22))
+    fig.patch.set_facecolor("#F7F7F7")
+
+    gs = gridspec.GridSpec(
+        4, 2, figure=fig,
+        hspace=0.55, wspace=0.38,
+        left=0.08, right=0.95,
+        top=0.93, bottom=0.05,
+    )
+
+    bmc_col  = PALETTE["BMC Medicine"]
+    plos_col = PALETTE["PLOS Medicine"]
+    colors   = [bmc_col, plos_col]
+
+    bmc_rev  = pr_df[pr_df.dataset == "BMC Medicine"]["compound"].values
+    plos_rev = pr_df[pr_df.dataset == "PLOS Medicine"]["compound"].values
+    bmc_ms   = ms_df[ms_df.dataset == "BMC Medicine"]["mean_compound"].values
+    plos_ms  = ms_df[ms_df.dataset == "PLOS Medicine"]["mean_compound"].values
+
+    def _boxplot(ax, data_list, title, ylabel):
+        bp = ax.boxplot(
+            data_list, patch_artist=True, widths=0.5, notch=False,
+            medianprops=dict(color="white", linewidth=2.5),
+            whiskerprops=dict(linewidth=1.4),
+            capprops=dict(linewidth=1.4),
+            flierprops=dict(marker="o", markersize=3, alpha=0.4),
+        )
+        for patch, col in zip(bp["boxes"], colors):
+            patch.set_facecolor(col); patch.set_alpha(0.8)
+        for flier, col in zip(bp["fliers"], colors):
+            flier.set_markerfacecolor(col)
+        ax.set_xticklabels(["BMC Medicine", "PLOS Medicine"], fontsize=10)
+        ax.set_ylabel(ylabel, fontsize=10)
+        ax.set_title(title, fontweight="bold", fontsize=12, loc="left")
+        ax.axhline(0, color="grey", linewidth=0.8, linestyle="--", alpha=0.6)
+        ax.set_facecolor("white")
+        return bp
+
+    # ── A: boxplot per review
+    ax_a = fig.add_subplot(gs[0, 0])
+    _boxplot(ax_a, [bmc_rev, plos_rev],
+             "A  Per-review sentiment", "Compound sentiment score")
+    y_top = max(np.percentile(bmc_rev, 75), np.percentile(plos_rev, 75)) + 0.08
+    ax_a.annotate("", xy=(2, y_top + 0.06), xytext=(1, y_top + 0.06),
+                  arrowprops=dict(arrowstyle="-", color="black"))
+    ax_a.text(1.5, y_top + 0.07,
+              f"MWU p = {stats_rev['mw_p']:.3f}  {_sig_label(stats_rev['mw_p'])}",
+              ha="center", va="bottom", fontsize=9)
+
+    # ── B: boxplot per manuscript
+    ax_b = fig.add_subplot(gs[0, 1])
+    _boxplot(ax_b, [bmc_ms, plos_ms],
+             "B  Per-manuscript mean sentiment",
+             "Mean compound score per manuscript")
+    y_top2 = max(np.percentile(bmc_ms, 75), np.percentile(plos_ms, 75)) + 0.06
+    ax_b.annotate("", xy=(2, y_top2 + 0.05), xytext=(1, y_top2 + 0.05),
+                  arrowprops=dict(arrowstyle="-", color="black"))
+    ax_b.text(1.5, y_top2 + 0.06,
+              f"MWU p = {stats_ms['mw_p']:.3f}  {_sig_label(stats_ms['mw_p'])}",
+              ha="center", va="bottom", fontsize=9)
+
+    # ── C: violin per review
+    ax_c = fig.add_subplot(gs[1, 0])
+    vparts = ax_c.violinplot(
+        [bmc_rev, plos_rev], positions=[1, 2],
+        showmedians=True, showextrema=True,
+    )
+    for i, pc in enumerate(vparts["bodies"]):
+        pc.set_facecolor(colors[i]); pc.set_alpha(0.7)
+    for part in ["cmedians", "cmaxes", "cmins", "cbars"]:
+        vparts[part].set_color("dimgrey"); vparts[part].set_linewidth(1.5)
+    ax_c.set_xticks([1, 2])
+    ax_c.set_xticklabels(["BMC Medicine", "PLOS Medicine"], fontsize=10)
+    ax_c.set_ylabel("Compound sentiment score", fontsize=10)
+    ax_c.set_title("C  Violin: per-review distribution",
+                   fontweight="bold", fontsize=12, loc="left")
+    ax_c.axhline(0, color="grey", linewidth=0.8, linestyle="--", alpha=0.6)
+    ax_c.set_facecolor("white")
+
+    # ── D: KDE per review
+    ax_d = fig.add_subplot(gs[1, 1])
+    for label, col in PALETTE.items():
+        vals = pr_df[pr_df.dataset == label]["compound"].values
+        if len(vals) < 3:
+            continue
+        kde     = gaussian_kde(vals, bw_method=0.3)
+        x_range = np.linspace(-1, 1, 400)
+        ax_d.fill_between(x_range, kde(x_range), alpha=0.35, color=col, label=label)
+        ax_d.plot(x_range, kde(x_range), color=col, linewidth=2)
+    ax_d.set_xlabel("Compound sentiment score", fontsize=10)
+    ax_d.set_ylabel("Density", fontsize=10)
+    ax_d.set_title("D  KDE: per-review score distribution",
+                   fontweight="bold", fontsize=12, loc="left")
+    ax_d.axvline(0, color="grey", linewidth=0.8, linestyle="--", alpha=0.6)
+    ax_d.legend(fontsize=9)
+    ax_d.set_facecolor("white")
+
+    # ── E: inter-reviewer scatter (Rev 1 vs Rev 2)
+    ax_e = fig.add_subplot(gs[2, 0])
+    for label, col in PALETTE.items():
+        sub    = pr_df[pr_df.dataset == label]
+        ms_grp = sub.groupby("manuscript_id")["compound"].apply(list)
+        xs = [rvs[0] for rvs in ms_grp if len(rvs) >= 2]
+        ys = [rvs[1] for rvs in ms_grp if len(rvs) >= 2]
+        if xs:
+            ax_e.scatter(xs, ys, color=col, alpha=0.55, s=35, label=label)
+    diag = np.linspace(-1, 1, 100)
+    ax_e.plot(diag, diag, "k--", linewidth=0.8, alpha=0.4)
+    ax_e.set_xlabel("Reviewer 1 compound score", fontsize=10)
+    ax_e.set_ylabel("Reviewer 2 compound score", fontsize=10)
+    ax_e.set_title("E  Inter-reviewer agreement (Rev 1 vs Rev 2)",
+                   fontweight="bold", fontsize=12, loc="left")
+    ax_e.legend(fontsize=9)
+    ax_e.set_facecolor("white")
+
+    # ── F: review length histogram
+    ax_f = fig.add_subplot(gs[2, 1])
+    bins = np.linspace(0, pr_df["text_length"].quantile(0.99), 35)
+    for label, col in PALETTE.items():
+        vals = pr_df[pr_df.dataset == label]["text_length"].values
+        ax_f.hist(vals, bins=bins, alpha=0.5, color=col, label=label, edgecolor="none")
+    ax_f.set_xlabel("Review text length (characters)", fontsize=10)
+    ax_f.set_ylabel("Count", fontsize=10)
+    ax_f.set_title("F  Distribution of review lengths",
+                   fontweight="bold", fontsize=12, loc="left")
+    ax_f.legend(fontsize=9)
+    ax_f.set_facecolor("white")
+
+    # ── G: summary statistics table (parametric + bootstrap)
+    ax_g = fig.add_subplot(gs[3, :])
+    ax_g.axis("off")
+
+    pct    = int(boot_rev["ci_level"] * 100)
+    ci_r_a = boot_rev["ci_a"]
+    ci_r_b = boot_rev["ci_b"]
+    ci_r_d = boot_rev["ci_diff"]
+    ci_m_a = boot_ms["ci_a"]
+    ci_m_b = boot_ms["ci_b"]
+    ci_m_d = boot_ms["ci_diff"]
+
+    table_rows = [
+        ["", "BMC Medicine", "PLOS Medicine", "Test statistic", "p-value", "Cohen's d / Bootstrap CI"],
+        ["── Per individual review ──", "", "", "", "", ""],
+        ["  N reviews",
+         stats_rev["n_bmc"], stats_rev["n_plos"], "", "", ""],
+        ["  Mean compound score",
+         f"{stats_rev['mean_bmc']:.3f}", f"{stats_rev['mean_plos']:.3f}",
+         f"U = {stats_rev['mw_U']:.0f}", f"{stats_rev['mw_p']:.4f}",
+         f"d = {stats_rev['cohens_d']:.3f}"],
+        ["  Median compound score",
+         f"{stats_rev['median_bmc']:.3f}", f"{stats_rev['median_plos']:.3f}",
+         f"t = {stats_rev['t_stat']:.2f}", f"{stats_rev['t_p']:.4f}", ""],
+        [f"  Bootstrap {pct}% CI (mean)",
+         f"[{ci_r_a[0]:+.3f}, {ci_r_a[1]:+.3f}]",
+         f"[{ci_r_b[0]:+.3f}, {ci_r_b[1]:+.3f}]",
+         f"Δ CI [{ci_r_d[0]:+.3f}, {ci_r_d[1]:+.3f}]",
+         f"{boot_rev['boot_p']:.4f}  {_sig_label(boot_rev['boot_p'])}", ""],
+        ["── Per manuscript (mean across reviewers) ──", "", "", "", "", ""],
+        ["  N manuscripts",
+         stats_ms["n_bmc"], stats_ms["n_plos"], "", "", ""],
+        ["  Mean compound score",
+         f"{stats_ms['mean_bmc']:.3f}", f"{stats_ms['mean_plos']:.3f}",
+         f"U = {stats_ms['mw_U']:.0f}", f"{stats_ms['mw_p']:.4f}",
+         f"d = {stats_ms['cohens_d']:.3f}"],
+        ["  Median compound score",
+         f"{stats_ms['median_bmc']:.3f}", f"{stats_ms['median_plos']:.3f}",
+         f"t = {stats_ms['t_stat']:.2f}", f"{stats_ms['t_p']:.4f}", ""],
+        [f"  Bootstrap {pct}% CI (mean)",
+         f"[{ci_m_a[0]:+.3f}, {ci_m_a[1]:+.3f}]",
+         f"[{ci_m_b[0]:+.3f}, {ci_m_b[1]:+.3f}]",
+         f"Δ CI [{ci_m_d[0]:+.3f}, {ci_m_d[1]:+.3f}]",
+         f"{boot_ms['boot_p']:.4f}  {_sig_label(boot_ms['boot_p'])}", ""],
+    ]
+
+    col_widths = [0.28, 0.14, 0.14, 0.20, 0.12, 0.12]
+    x_starts   = [sum(col_widths[:i]) for i in range(len(col_widths))]
+    y_step     = 0.083
+
+    for r_idx, row in enumerate(table_rows):
+        y = 1 - r_idx * y_step
+        for c_idx, cell in enumerate(row):
+            bold = r_idx == 0 or str(cell).startswith("──")
+            ax_g.text(
+                x_starts[c_idx], y, str(cell),
+                transform=ax_g.transAxes,
+                fontsize=9.0 if r_idx == 0 else 8.5,
+                fontweight="bold" if bold else "normal",
+                color="#2E2E2E", va="top",
+            )
+
+    ax_g.set_title("G  Summary statistics", fontweight="bold", fontsize=12,
+                   loc="left", pad=0, x=0.0)
+
+    fig.suptitle(
+        "Peer-review Sentiment Analysis  —  BMC Medicine vs PLOS Medicine",
+        fontsize=15, fontweight="bold", y=0.97,
+    )
+
+    return fig
+
+
+# %% Main
+# ─────────────────────────────────────────────────────────────────────────────
+
+def main():
+    out_dir = Path(OUTPUT_DIR)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    # ── Load & filter
+    print("\nLoading data …")
+    bmc_df,  bmc_rev_cols  = load_sheet("csv-bmcmed-set")
+    plos_df, plos_rev_cols = load_sheet("csv-plosmed-set")
+
+    # ── Score
+    print("\nScoring reviews …")
+    bmc_pr,  bmc_ms  = compute_scores(bmc_df,  bmc_rev_cols,  "BMC Medicine")
+    plos_pr, plos_ms = compute_scores(plos_df, plos_rev_cols, "PLOS Medicine")
+
+    pr_df = pd.concat([bmc_pr, plos_pr], ignore_index=True)
+    ms_df = pd.concat([bmc_ms, plos_ms], ignore_index=True)
+
+    # ── Descriptives
+    print("\n=== Per-review descriptives ===")
+    print(pr_df.groupby("dataset")["compound"].describe().round(3).to_string())
+    print("\n=== Per-manuscript descriptives ===")
+    print(ms_df.groupby("dataset")["mean_compound"].describe().round(3).to_string())
+
+    # ── Parametric / rank-based tests
+    stats_rev = run_stats(bmc_pr["compound"].values,      plos_pr["compound"].values,      level="review")
+    stats_ms  = run_stats(bmc_ms["mean_compound"].values,  plos_ms["mean_compound"].values,  level="manuscript")
+
+    print("\n=== Mann-Whitney U (per review) ===")
+    print(f"  n_BMC={stats_rev['n_bmc']}, n_PLOS={stats_rev['n_plos']}")
+    print(f"  U = {stats_rev['mw_U']:.0f},  p = {stats_rev['mw_p']:.4f},  "
+          f"Cohen's d = {stats_rev['cohens_d']:.3f}")
+
+    print("\n=== Mann-Whitney U (per manuscript) ===")
+    print(f"  n_BMC={stats_ms['n_bmc']}, n_PLOS={stats_ms['n_plos']}")
+    print(f"  U = {stats_ms['mw_U']:.0f},  p = {stats_ms['mw_p']:.4f},  "
+          f"Cohen's d = {stats_ms['cohens_d']:.3f}")
+
+    # ── Bootstrap CIs and p-values
+    print("\nBootstrapping per-review scores …")
+    boot_rev = bootstrap_stats(bmc_pr["compound"].values,     plos_pr["compound"].values)
+
+    print("\nBootstrapping per-manuscript scores …")
+    boot_ms  = bootstrap_stats(bmc_ms["mean_compound"].values, plos_ms["mean_compound"].values)
+
+    # ── Welch's t-test with CI
+    report_ttest_ci(bmc_pr["compound"].values,      plos_pr["compound"].values,      "per review")
+    report_ttest_ci(bmc_ms["mean_compound"].values,  plos_ms["mean_compound"].values,  "per manuscript")
+
+    # ── Figure
+    print("\nBuilding figure …")
+    fig = make_figure(pr_df, ms_df, stats_rev, stats_ms, boot_rev, boot_ms)
+
+    pdf_path = out_dir / "peer_review_sentiment_vader.pdf"
+    fig.savefig(pdf_path, dpi=180, bbox_inches="tight",
+                facecolor=fig.get_facecolor())
+    plt.close(fig)
+    print(f"Report saved  →  {pdf_path}")
+
+    # ── CSV exports
+    pr_path = out_dir / "per_review_scores.csv"
+    ms_path = out_dir / "per_manuscript_scores.csv"
+    pr_df.to_csv(pr_path, index=False)
+    ms_df.to_csv(ms_path, index=False)
+    print(f"CSVs saved    →  {pr_path}")
+    print(f"              →  {ms_path}")
+
+
+if __name__ == "__main__":
+    main()

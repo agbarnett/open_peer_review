@@ -21,8 +21,9 @@ cbbPalette <- c(
   "#CC79A7"
 )
 dash_colour = 'white' # for reference line at zero
-# folder for figures:
-loc = 'C:/Users/barnetta/OneDrive - Queensland University of Technology/talks/AIMOS5/figures/'
+# folder for conference figures:
+#loc = 'C:/Users/barnetta/OneDrive - Queensland University of Technology/talks/AIMOS5/figures/'
+loc = 'figures/'
 
 # load the results
 load('results/4_ests_stability.RData') # from 4_stability_selection.R on HPC

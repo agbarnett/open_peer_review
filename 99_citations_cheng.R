@@ -1,6 +1,8 @@
 # 99_citations_cheng.R
 # using approach by Cheng et al who found opposite association between open review and citations (https://doi.org/10.1016/j.joi.2024.101540)
 # April 2026
+library(dplyr)
+library(stringr)
 
 # get the data from 3_combine_experience_data.R on HPC
 load('data/3_plus_experience.RData')

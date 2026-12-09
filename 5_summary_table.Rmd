@@ -287,6 +287,9 @@ There were `r n_funder` funders in total, hence we only show the top ten.
 ## Create a TableOne object
 # all variables:
 vars = c('review_available','year','n_authors','p_orcid','author_papers','time_between','journal','type','citations','retracted','ret_type')  
+# add back journal that was accidentally droped
+source('R/get_journal_doi.R')
+data_for_table = mutate(data_for_table, journal = get_journal_doi(doi))
 # number variables:
 n_vars = c('year','n_authors','p_orcid','time_between','citations','author_papers') 
 tab2 <- CreateTableOne(vars = vars, 

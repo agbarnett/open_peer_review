@@ -11,11 +11,11 @@ g.theme = theme_bw() + theme(panel.grid.minor = element_blank())
 load('data/3_plus_experience.RData')
 source('4_data_prepare_retractions.R')
 
-# from HPC, 5_combine.R; 102 models
+# from HPC, 5_combine.R; 498 models
 load('results/5_combine_stability_lasso.RData')
-n.boot = length(unique(lasso$boot)) # should be 100, up to 102 which is fine
+n.boot = length(unique(lasso$boot)) # should be 498, just short of 500
 
-# get counts from 102 runs, look at top results
+# get counts from bootstrap runs, look at top results
 freq = group_by(lasso, variable) %>%
   tally() %>%
   arrange(desc(n)) %>%
@@ -23,8 +23,8 @@ freq = group_by(lasso, variable) %>%
   mutate(p = n / n.boot)
 head(freq)
 
-# how often did open peer review make it in? - to do
-filter(freq, str_detect(variable, pattern = 'review'))
+# how often did open peer review make it in?
+filter(freq, str_detect(variable, pattern = 'review')) %>% nrow()
 
 # add country names
 country_names = str_remove_all(country_mat_names, 'country_')
@@ -48,7 +48,8 @@ for_plot = filter(freq, p > 0.65) %>% # only plot those above 65% to reduce clut
       variable == 'time_between' ~ 'Peer review time',
       variable == 'n_authors' ~ 'Number of authors',
       variable == 'published' ~ 'Date published',
-    )
+    ),
+    var = str_remove(var, pattern = ' of America$')
   ) %>%
   mutate(x = 1:n())
 
@@ -59,7 +60,7 @@ labels = for_plot$var
 n_selected = sum(for_plot$selected) # number selected
 pplot = ggplot(
   data = for_plot,
-  aes(x = x, y = p, col = selected)
+  aes(x = x, y = p, col = selected, shape = selected)
 ) +
   geom_point(size = 3) +
   scale_x_continuous(

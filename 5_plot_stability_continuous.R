@@ -7,8 +7,9 @@ library(ggplot2)
 library(scales) # for quarters in year plot
 library(patchwork) # for combining scatter plot and histogram
 g.theme = theme_bw() + theme(panel.grid.minor = element_blank())
-# folder for figures:
-loc = 'C:/Users/barnetta/OneDrive - Queensland University of Technology/talks/AIMOS5/figures/'
+# folder for conference figures:
+#loc = 'C:/Users/barnetta/OneDrive - Queensland University of Technology/talks/AIMOS5/figures/'
+loc = 'figures/'
 
 # load the results
 load('results/4_ests_stability.RData') # from 4_stability_selection.R

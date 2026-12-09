@@ -21,7 +21,7 @@ source('4_data_prepare.R')
 stab.lasso <- stabsel(
   x = x,
   y = y, # binary outcome
-  B = 500, # bootstrap samples
+  B = 5,#00, # bootstrap samples
   fitfun = lars.lasso,
   cutoff = 0.75, # probability cut-off for selecting variables
   PFER = 1

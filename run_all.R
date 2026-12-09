@@ -1,5 +1,6 @@
 # run_all.R
-# August 2026
+# runs all the R files. This will not work as a full computational reproducibility because it requires API keys.
+# December 2026
 
 # 0. Get the PLOS data
 source("0_examine_funders.R")
@@ -25,6 +26,11 @@ source("4_stability_selection.R")
 
 # 5. Checks and plots
 source('5_model_checks.R')
-source('5_plots.R')
-source('5_model_checks.R')
 source('5_summary_table.R')
+source('5_table_stability.R')
+source('5_plot_survival_retractions.R')
+source('5_plot_stability.R')
+source('5_plot_stability_continuous.R')
+
+# 6. stability selection for retraction model; results from separate run on the high performance computer
+source('6_stability_selection_retraction.R')
