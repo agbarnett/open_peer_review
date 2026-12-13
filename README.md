@@ -19,7 +19,7 @@ The _R_ files are in order of execution with a prefix of:
 * 6_ stability selection for the model of retractions dependent on open peer review
 * 99_ other files, including some functions
 
-The `run_all.R` file gives the run order of files. The difficult stages in re-running the entire pipeline are: a) requesting data from the _OpenAlex_ API takes time and may result in "too many request" errors (`2_process.R` and `3_add_author_experience.R`), b) the bootstrap samples for the stability selection take some time; I ran them in batches on a high-performance computer (`4_stability_selection.R` and `6_stability_selection_retraction.R`). The file `run_from_stage_4.R` runs the results from stage&nbsp;4 only which does not require interaction with an API and creates the tables and figures. However, the stability selection with 500&nbsp;bootstrap does take some time. 
+The `run_all.R` file gives the run order of files. The difficult stages in re-running the entire pipeline are: a) requesting data from the _OpenAlex_ API takes time and may result in "too many request" errors (`2_process.R` and `3_add_author_experience.R`), b) the bootstrap samples for the stability selection take some time; I ran them in batches on a high-performance computer (`4_stability_selection.R` and `6_stability_selection_retraction.R`). The file `run_from_stage_4.R` runs the results from stage&nbsp;4 only which does not require interaction with an API and creates the tables and figures. However, the stability selection with 500&nbsp;bootstrap does take some time. A run by the _Journal of Reproducible Statistics_ team took five hours with six parallel workers and used about 47&nbsp;GB.
 
 There is one _Python_ file called `python_sentiment.txt` which runs the sentiment analysis using the data `Sentiment_Analysis_nov23.xlsx'.
 
@@ -54,6 +54,10 @@ Two results files were too large to share on _GitHub_:
 
 * `results/4_retraction_models.RData`
 * `results/4_citation_models.RData`
+
+## Publication
+
+The related paper was published in the _Journal of Reproducible Statistics_, DOI: [10.68365/jrepstat.2026.21](https://doi.org/10.68365/jrepstat.2026.21).
 
 <details><summary>R version and packages</summary>
 <p>
