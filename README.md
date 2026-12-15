@@ -57,7 +57,7 @@ Two results files were too large to share on _GitHub_:
 
 ## Publication
 
-The related paper was published in the _Journal of Reproducible Statistics_, DOI: [10.68365/jrepstat.2026.21](https://doi.org/10.68365/jrepstat.2026.21).
+The related paper was published in the _Journal of Reproducible Statistics_, DOI: [10.68365/jrepstat.2026.22](https://doi.org/10.68365/jrepstat.2026.22).
 
 <details><summary>R version and packages</summary>
 <p>
